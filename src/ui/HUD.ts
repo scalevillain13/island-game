@@ -72,6 +72,9 @@ export class HUD {
   private readonly campBuildButtonText: Text;
   private readonly campMaxedText: Text;
   private onCampBuild: (() => void) | null = null;
+  private fpsAccumMs = 0;
+  private fpsFrameCount = 0;
+  private fpsDisplay = 0;
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     const index = SLOT_SELECT_KEYS.indexOf(e.code);
@@ -388,7 +391,14 @@ export class HUD {
 
   /** Called every frame by Game's tick with the current FPS, and advances toast fade timing. */
   public update(ticker: Ticker): void {
-    this.fpsText.text = `Кадры/с: ${Math.round(ticker.FPS)}`;
+    this.fpsAccumMs += ticker.deltaMS;
+    this.fpsFrameCount += 1;
+    if (this.fpsAccumMs >= 500) {
+      this.fpsDisplay = Math.round((this.fpsFrameCount * 1000) / this.fpsAccumMs);
+      this.fpsAccumMs = 0;
+      this.fpsFrameCount = 0;
+    }
+    this.fpsText.text = `Кадры/с: ${this.fpsDisplay || Math.round(ticker.FPS)}`;
     this.updateToast(ticker.deltaMS);
     this.updatePrompt(ticker.deltaMS);
   }

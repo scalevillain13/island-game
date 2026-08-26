@@ -1,6 +1,11 @@
 import { Texture } from "pixi.js";
 import { AssetLoader } from "../core/AssetLoader";
 
+/** Scale a texture to a target height in world pixels (nearest-neighbour). */
+export function storyTargetScale(texture: Texture, targetHeight: number): number {
+  return targetHeight / Math.max(texture.height, 1);
+}
+
 function canvasTexture(width: number, height: number, paint: (ctx: CanvasRenderingContext2D) => void): Texture {
   const canvas = document.createElement("canvas");
   canvas.width = width;
@@ -20,69 +25,64 @@ function px(ctx: CanvasRenderingContext2D, x: number, y: number, w: number, h: n
   ctx.fillRect(x, y, w, h);
 }
 
-function spriteOr(key: "storyRadio" | "storyBoombox" | "storyLaptop" | "storyPhoto" | "storyPhotoBack", fallback: () => Texture): Texture {
-  return AssetLoader.get(key) ?? fallback();
-}
-
-/** Story props: real sprites when present, pixel stand-ins otherwise. */
+/** Story props: canvas art for world visibility; PNGs only in inspect overlay when small enough. */
 export const StoryArt = {
   backpack(): Texture {
-    return canvasTexture(16, 16, (ctx) => {
-      px(ctx, 4, 5, 8, 9, "#6b4428");
-      px(ctx, 5, 6, 6, 7, "#8a5a32");
-      px(ctx, 6, 3, 4, 3, "#4a301c");
-      px(ctx, 7, 8, 2, 3, "#c4a15a");
-      px(ctx, 3, 7, 2, 2, "#4a301c");
-      px(ctx, 11, 7, 2, 2, "#4a301c");
+    return canvasTexture(24, 24, (ctx) => {
+      px(ctx, 6, 8, 12, 13, "#5a3820");
+      px(ctx, 7, 9, 10, 11, "#8a5a32");
+      px(ctx, 9, 4, 6, 4, "#3d2818");
+      px(ctx, 10, 11, 4, 4, "#e8c868");
+      px(ctx, 4, 10, 3, 3, "#3d2818");
+      px(ctx, 17, 10, 3, 3, "#3d2818");
+      px(ctx, 8, 7, 8, 1, "#2a1a10");
     });
   },
 
   radio(): Texture {
-    return spriteOr("storyRadio", () =>
-      canvasTexture(16, 16, (ctx) => {
-        px(ctx, 3, 7, 10, 7, "#3d342c");
-        px(ctx, 4, 8, 8, 5, "#5a4c3e");
-        px(ctx, 5, 9, 2, 2, "#1a1a14");
-        px(ctx, 9, 9, 3, 2, "#6a8f4a");
-        px(ctx, 11, 2, 1, 6, "#cfc6b0");
-        px(ctx, 10, 2, 3, 1, "#8a8374");
-      }),
-    );
+    return canvasTexture(20, 16, (ctx) => {
+      px(ctx, 2, 6, 16, 9, "#4a4038");
+      px(ctx, 3, 7, 14, 7, "#6a5c4e");
+      px(ctx, 4, 8, 3, 3, "#1a1814");
+      px(ctx, 10, 8, 5, 3, "#7aad58");
+      px(ctx, 14, 1, 2, 8, "#d8d0bc");
+      px(ctx, 13, 1, 4, 2, "#9a9080");
+    });
   },
 
   photo(flipped: boolean): Texture {
     if (flipped) {
-      return spriteOr("storyPhotoBack", () =>
-        canvasTexture(64, 42, (ctx) => {
-          px(ctx, 0, 0, 64, 42, "#cbb892");
-          px(ctx, 3, 3, 58, 36, "#efe4c4");
-          px(ctx, 5, 5, 54, 32, "#e8d7ae");
-          px(ctx, 48, 8, 8, 6, "#d2b48c");
-          ctx.fillStyle = "#5a2c24";
-          ctx.font = "bold 7px Tahoma, sans-serif";
-          ctx.textAlign = "center";
-          ctx.fillText("ТЫ УЖЕ", 32, 18);
-          ctx.fillText("БЫЛ ЗДЕСЬ", 32, 28);
-        }),
-      );
+      const raw = AssetLoader.get("storyPhotoBack");
+      if (raw && raw.height <= 128) return raw;
+      return canvasTexture(64, 42, (ctx) => {
+        px(ctx, 0, 0, 64, 42, "#cbb892");
+        px(ctx, 3, 3, 58, 36, "#efe4c4");
+        px(ctx, 5, 5, 54, 32, "#e8d7ae");
+        px(ctx, 48, 8, 8, 6, "#d2b48c");
+        ctx.fillStyle = "#5a2c24";
+        ctx.font = "bold 7px Tahoma, sans-serif";
+        ctx.textAlign = "center";
+        ctx.fillText("ТЫ УЖЕ", 32, 18);
+        ctx.fillText("БЫЛ ЗДЕСЬ", 32, 28);
+      });
     }
-    return spriteOr("storyPhoto", () =>
-      canvasTexture(64, 42, (ctx) => {
-        px(ctx, 0, 0, 64, 42, "#d8c9a4");
-        px(ctx, 3, 3, 58, 36, "#6a8aa8");
-        px(ctx, 3, 22, 58, 17, "#7a9a58");
-        px(ctx, 26, 16, 14, 8, "#8b6a3c");
-        px(ctx, 28, 12, 10, 6, "#c4b48a");
-        px(ctx, 8, 26, 6, 4, "#c45a3a");
-        figure(ctx, 14, 24, "#3d4a38", "#c9a07a");
-        figure(ctx, 28, 23, "#4a3a2a", "#d2b08a");
-        figure(ctx, 42, 24, "#2f3d4a", "#c9a07a");
-        ctx.fillStyle = "#5a3c28";
-        ctx.font = "5px monospace";
-        ctx.textAlign = "right";
-        ctx.fillText("03.05", 60, 40);
-      }),
-    );
+    const raw = AssetLoader.get("storyPhoto");
+    if (raw && raw.height <= 128) return raw;
+    return canvasTexture(64, 42, (ctx) => {
+      px(ctx, 0, 0, 64, 42, "#d8c9a4");
+      px(ctx, 3, 3, 58, 36, "#6a8aa8");
+      px(ctx, 3, 22, 58, 17, "#7a9a58");
+      px(ctx, 26, 16, 14, 8, "#8b6a3c");
+      px(ctx, 28, 12, 10, 6, "#c4b48a");
+      px(ctx, 8, 26, 6, 4, "#c45a3a");
+      figure(ctx, 14, 24, "#3d4a38", "#c9a07a");
+      figure(ctx, 28, 23, "#4a3a2a", "#d2b08a");
+      figure(ctx, 42, 24, "#2f3d4a", "#c9a07a");
+      ctx.fillStyle = "#5a3c28";
+      ctx.font = "5px monospace";
+      ctx.textAlign = "right";
+      ctx.fillText("03.05", 60, 40);
+    });
   },
 
   wreck(): Texture {

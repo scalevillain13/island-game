@@ -171,7 +171,9 @@ export class StoryOverlay {
     }
 
     const skip =
-      input.consumeJustPressed(INTERACT_KEY) || input.consumeJustPressed("Space");
+      input.consumeJustPressed(INTERACT_KEY) ||
+      input.consumeJustPressed("Space") ||
+      input.consumeTouchInteract();
 
     if (this.waitingInspect) {
       if (skip) this.closeInspect();

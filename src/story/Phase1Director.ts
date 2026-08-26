@@ -11,7 +11,7 @@ import { IslandMap } from "../world/IslandMap";
 import { IslandPackTextures } from "../world/IslandPack";
 import { InteractionManager } from "../systems/InteractionManager";
 import { TileType } from "../world/TileType";
-import { StoryArt } from "./StoryArt";
+import { StoryArt, storyTargetScale } from "./StoryArt";
 import { StoryProp } from "./StoryProp";
 import {
   StoryOverlay,
@@ -62,6 +62,12 @@ export class Phase1Director {
   constructor(ctx: Phase1Context) {
     this.ctx = ctx;
     this.save = loadPhase1Save();
+    // Session beats replay each load (camp also resets to level 1).
+    if (!this.save.complete) {
+      this.save.backpackDone = false;
+      this.save.campSeen = false;
+      this.save.radioDone = false;
+    }
   }
 
   public get blocksWorldInteract(): boolean {
@@ -88,31 +94,37 @@ export class Phase1Director {
       if (this.nightAmount >= 1) this.nightFading = false;
     }
 
-    if (this.playing || this.save.complete) return;
+    if (this.save.complete) return;
 
-    const distCamp = this.distTo(this.ctx.camp.worldX, this.ctx.camp.worldY);
-    if (!this.save.campSeen && distCamp < 56) void this.onReachCamp();
+    if (!this.playing) {
+      const distCamp = this.distTo(this.ctx.camp.worldX, this.ctx.camp.worldY);
+      if (!this.save.campSeen && distCamp < 80) void this.onReachCamp();
 
-    const tile = this.ctx.islandMap.worldToTile(this.ctx.player.x, this.ctx.player.y);
-    if (!this.save.forestEntered && this.ctx.islandMap.getTileAt(tile.tileX, tile.tileY) === TileType.WOODS) {
-      this.save.forestEntered = true;
-      this.persist();
-      this.ctx.hud.setObjective(this.currentObjective());
+      const tile = this.ctx.islandMap.worldToTile(this.ctx.player.x, this.ctx.player.y);
+      if (!this.save.forestEntered && this.ctx.islandMap.getTileAt(tile.tileX, tile.tileY) === TileType.WOODS) {
+        this.save.forestEntered = true;
+        this.persist();
+        this.ctx.hud.setObjective(this.currentObjective());
+      }
+
+      if (this.save.changedPhotoDone && !this.save.nightDone) {
+        this.beginNight();
+      }
+
+      if (this.save.nightDone && this.nightAmount > 0.55 && !this.save.silhouetteDone && distCamp < 100) {
+        this.campNearMs += deltaMS;
+        if (this.campNearMs > 1200) void this.runSilhouette();
+      } else if (distCamp >= 100) {
+        this.campNearMs = 0;
+      }
+
+      if (this.save.silhouetteDone && !this.save.finalRadioDone) {
+        this.afterSilhouetteMs += deltaMS;
+        if (distCamp < 80 && this.afterSilhouetteMs > 1200) void this.runFinalRadio();
+      }
     }
 
-    if (this.save.changedPhotoDone && !this.save.nightDone) {
-      this.beginNight();
-    }
-
-    if (this.save.nightDone && this.nightAmount > 0.6 && !this.save.silhouetteDone && distCamp < 90 && !this.playing) {
-      this.campNearMs += deltaMS;
-      if (this.campNearMs > 1800) void this.runSilhouette();
-    }
-
-    if (this.save.silhouetteDone && !this.save.finalRadioDone) {
-      this.afterSilhouetteMs += deltaMS;
-      if (distCamp < 70 && this.afterSilhouetteMs > 1600) void this.runFinalRadio();
-    }
+    if (this.playing) return;
   }
 
   private persist(): void {
@@ -133,8 +145,14 @@ export class Phase1Director {
   private restoreProgress(): void {
     if (this.save.radioDone) this.radioProp?.setPromptEnabled(false);
     if (this.save.mark0305Done) this.treeProp?.setPromptEnabled(false);
+    if (this.save.mark0305Done && !this.save.changedPhotoDone) {
+      this.cratePhoto?.setPromptEnabled(true);
+      this.cratePhoto?.setDimmed(false);
+    }
+    if (this.save.changedPhotoDone) this.cratePhoto?.setVisible(false);
     if (this.save.changedPhotoDone) {
       this.nightAmount = this.save.nightDone ? 1 : 0.2;
+      if (this.save.nightDone && !this.save.silhouetteDone) this.nightFading = true;
     }
     if (this.save.complete) this.nightAmount = 0.45;
   }
@@ -149,17 +167,11 @@ export class Phase1Director {
     await this.ctx.overlay.play([
       { type: "hud", visible: false },
       { type: "fade", alpha: 1, ms: 200 },
-      { type: "wait", ms: 1400 },
-      {
-        type: "run",
-        fn: () => this.ctx.audio.playBranch(),
-      },
-      { type: "wait", ms: 600 },
-      {
-        type: "run",
-        fn: () => this.ctx.audio.playCreak(),
-      },
-      { type: "wait", ms: 900 },
+      { type: "wait", ms: 350 },
+      { type: "run", fn: () => this.ctx.audio.playCreak() },
+      { type: "wait", ms: 250 },
+      { type: "run", fn: () => this.ctx.audio.playBranch() },
+      { type: "wait", ms: 500 },
       thought("Удар... вода... холод...", 2800),
       { type: "wait", ms: 500 },
       thought("Корабль...? Нет — что-то рухнуло рядом.", 3000),
@@ -244,19 +256,12 @@ export class Phase1Director {
 
     const bag = new Sprite(StoryArt.backpack());
     bag.anchor.set(0.5, 1);
-    bag.scale.set(1.6);
+    bag.scale.set(2);
     bag.roundPixels = true;
-    if (this.save.backpackDone) {
-      bag.alpha = 0.55;
-      entityLayer.addChild(bag);
-      bag.x = beach.x - 10;
-      bag.y = beach.y - 18;
-      bag.zIndex = bag.y;
-      return;
-    }
-    const backpack = new StoryProp(beach.x - 10, beach.y - 18, "Рюкзак", () => void this.onBackpack(), 22);
+    const backpack = new StoryProp(beach.x - 6, beach.y - 14, "Рюкзак", () => void this.onBackpack(), 28);
     backpack.view.addChild(bag);
     dynamicEntityLayer.addChild(backpack.view);
+    (backpack.view as Container & { storyCullExempt?: boolean }).storyCullExempt = true;
     this.ctx.interaction.register(backpack);
     this.backpackProp = backpack;
   }
@@ -265,34 +270,36 @@ export class Phase1Director {
     const radioSprite = new Sprite(StoryArt.radio());
     radioSprite.anchor.set(0.5, 1);
     radioSprite.roundPixels = true;
-    const radioH = Math.max(radioSprite.texture.height, 1);
-    radioSprite.scale.set(24 / radioH);
+    radioSprite.scale.set(storyTargetScale(radioSprite.texture, 22));
     const radio = new StoryProp(
-      this.ctx.camp.worldX - 10,
-      this.ctx.camp.worldY - 4,
+      this.ctx.camp.worldX - 8,
+      this.ctx.camp.worldY - 2,
       "Радио",
       () => void this.onRadio(),
-      22,
+      28,
     );
     radio.view.addChild(radioSprite);
     this.ctx.dynamicEntityLayer.addChild(radio.view);
+    (radio.view as Container & { storyCullExempt?: boolean }).storyCullExempt = true;
     this.ctx.interaction.register(radio);
     this.radioProp = radio;
 
     const photoSprite = new Sprite(StoryArt.photo(false));
     photoSprite.anchor.set(0.5, 1);
-    photoSprite.scale.set(16 / Math.max(photoSprite.texture.height, 1));
+    photoSprite.scale.set(storyTargetScale(photoSprite.texture, 18));
     photoSprite.roundPixels = true;
     const photo = new StoryProp(
       this.ctx.camp.crateWorldX,
       this.ctx.camp.crateWorldY - 2,
       "Фотография",
       () => void this.onMovedPhoto(),
-      18,
+      24,
     );
     photo.view.addChild(photoSprite);
-    photo.setEnabled(this.save.mark0305Done && !this.save.changedPhotoDone);
+    photo.setPromptEnabled(this.save.mark0305Done && !this.save.changedPhotoDone);
+    photo.setDimmed(!this.save.mark0305Done || this.save.changedPhotoDone);
     this.ctx.dynamicEntityLayer.addChild(photo.view);
+    (photo.view as Container & { storyCullExempt?: boolean }).storyCullExempt = true;
     this.ctx.interaction.register(photo);
     this.cratePhoto = photo;
   }
@@ -318,6 +325,7 @@ export class Phase1Director {
     const tree = new StoryProp(spot.x, spot.y, "Дерево", () => void this.onCarvedTree(), 20);
     tree.view.addChild(marker);
     tree.view.addChild(label);
+    (tree.view as Container & { storyCullExempt?: boolean }).storyCullExempt = true;
     this.ctx.dynamicEntityLayer.addChild(tree.view);
     this.ctx.interaction.register(tree);
     this.treeProp = tree;
@@ -373,7 +381,7 @@ export class Phase1Director {
     this.save.backpackDone = true;
     this.save.photoSeen = true;
     this.persist();
-    this.backpackProp?.setEnabled(false);
+    this.backpackProp?.setVisible(false);
     this.ctx.player.unlockControl();
     this.ctx.hud.setObjective(this.currentObjective());
     this.playing = false;
@@ -439,7 +447,8 @@ export class Phase1Director {
     this.save.mark0305Done = true;
     this.persist();
     this.treeProp?.setPromptEnabled(false);
-    this.cratePhoto?.setEnabled(true);
+    this.cratePhoto?.setPromptEnabled(true);
+    this.cratePhoto?.setDimmed(false);
     this.ctx.player.unlockControl();
     this.ctx.hud.setObjective(this.currentObjective());
     this.playing = false;
@@ -456,7 +465,7 @@ export class Phase1Director {
     ]);
     this.save.changedPhotoDone = true;
     this.persist();
-    this.cratePhoto?.setEnabled(false);
+    this.cratePhoto?.setVisible(false);
     this.ctx.player.unlockControl();
     this.ctx.hud.setObjective(this.currentObjective());
     this.playing = false;

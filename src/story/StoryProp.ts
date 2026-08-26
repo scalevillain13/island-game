@@ -37,7 +37,14 @@ export class StoryProp implements Interactable {
 
   public setEnabled(on: boolean): void {
     this.enabled = on;
+  }
+
+  public setVisible(on: boolean): void {
     this.view.visible = on;
+  }
+
+  public setDimmed(on: boolean): void {
+    this.view.alpha = on ? 0.5 : 1;
   }
 
   public setPromptEnabled(on: boolean): void {

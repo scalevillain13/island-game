@@ -90,14 +90,11 @@ export class Game {
     await this.app.init({
       resizeTo: mountEl,
       background: OCEAN_BACKGROUND,
-      antialias: false, // keep pixel art crisp, no blurring on edges
-      // Global default is OFF on purpose: PixiJS combines this with each
-      // sprite's own `roundPixels` via OR, so a global `true` would make
-      // it impossible for any individual sprite (e.g. swaying foliage) to
-      // opt out of pixel-snapping and rotate smoothly. Instead, static
-      // sprites (ground tiles, non-swaying decorations, the player) set
-      // `sprite.roundPixels = true` themselves — see IslandMap.ts/Player.ts.
+      antialias: false,
       roundPixels: false,
+      // Avoid 2× Retina fill-rate — main cause of 30↔60 FPS swings on laptops.
+      resolution: 1,
+      autoDensity: false,
     });
     mountEl.appendChild(this.app.canvas);
 
@@ -108,14 +105,8 @@ export class Game {
     // canvas rather than leaving it to pop up over the game.
     this.app.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    // Explicitly uncapped — nothing else in this codebase sets a ceiling,
-    // but this guards against any PixiJS default and matches "run as fast
-    // as the display/browser will allow" (typically your monitor's Hz via
-    // requestAnimationFrame). If FPS is still stuck at a low number after
-    // this, it's most likely outside the app: laptop battery-saver mode,
-    // a GPU driver's "half refresh rate" vsync setting, or a genuinely
-    // 30Hz/60Hz display — none of which a web page can override.
-    this.app.ticker.maxFPS = 0;
+    // Cap at display refresh; minFPS 0 = no artificial floor (Pixi default min is 10).
+    this.app.ticker.maxFPS = 60;
     this.app.ticker.minFPS = 0;
 
     await AssetLoader.loadAll();
@@ -217,7 +208,7 @@ export class Game {
     for (const sprite of this.butterflies.sprites) {
       this.dynamicEntityLayer.addChild(sprite);
     }
-    void this.audio.init();
+    await this.audio.init();
 
     this.phase1 = new Phase1Director({
       overlay: this.storyOverlay,
@@ -455,6 +446,10 @@ export class Game {
   ): void {
     for (const child of layer.children) {
       if (child === alwaysShow) {
+        child.renderable = true;
+        continue;
+      }
+      if ((child as Container & { storyCullExempt?: boolean }).storyCullExempt) {
         child.renderable = true;
         continue;
       }
