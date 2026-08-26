@@ -8,6 +8,9 @@ async function bootstrap(): Promise<void> {
 
   const game = new Game();
   await game.init(mountEl);
+
+  const boot = document.getElementById("boot-screen");
+  boot?.classList.add("boot-screen--hidden");
 }
 
 bootstrap().catch((err) => {

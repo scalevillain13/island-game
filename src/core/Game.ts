@@ -101,6 +101,11 @@ export class Game {
     });
     mountEl.appendChild(this.app.canvas);
 
+    // Black overlay on stage before world build — island must not flash during load.
+    this.storyOverlay.setFade(1, 1);
+    this.storyOverlay.resize(this.app.screen.width, this.app.screen.height);
+    this.app.stage.addChild(this.storyOverlay.view);
+
     this.renderScale = resolveRenderScale(window.innerWidth, window.innerHeight);
 
     // Right-click has no in-game function yet, so suppress the browser's
@@ -230,7 +235,6 @@ export class Game {
       islandPack,
       beach: spawnWorld,
     });
-    this.phase1.start();
 
     // Lighting + evening sit above the world but below HUD text.
     this.sunsetOverlay.eventMode = "none";
@@ -245,6 +249,7 @@ export class Game {
 
     this.app.renderer.on("resize", this.handleResize);
     this.app.ticker.add(this.tick);
+    this.phase1.start();
 
     // TODO(enemies/NPCs): add an entities array here and update/iterate it
     // alongside `player` instead of special-casing a single entity.
