@@ -89,6 +89,8 @@ export class Game {
   private cullAccumMs = 0;
   private sortAccumMs = 0;
   private bootDismissed = false;
+  private uncapped = false;
+  private uncapChannel: MessageChannel | null = null;
 
   public async init(mountEl: HTMLElement): Promise<void> {
     this.app = new Application();
@@ -117,8 +119,8 @@ export class Game {
     // canvas rather than leaving it to pop up over the game.
     this.app.canvas.addEventListener("contextmenu", (e) => e.preventDefault());
 
-    // Cap at display refresh; minFPS 0 = no artificial floor (Pixi default min is 10).
-    this.app.ticker.maxFPS = 60;
+    // No FPS cap — 0 means Pixi will not throttle. Desktop also bypasses vsync.
+    this.app.ticker.maxFPS = 0;
     this.app.ticker.minFPS = 0;
 
     await AssetLoader.loadAll();
@@ -260,7 +262,7 @@ export class Game {
     this.phase1.start();
     if (!this.storyOverlay.busy) this.storyOverlay.setFade(0, 1);
     this.app.canvas.style.visibility = "visible";
-    this.app.ticker.start();
+    this.startTicker();
     this.dismissBootWhenCovered();
 
     // TODO(enemies/NPCs): add an entities array here and update/iterate it
@@ -273,6 +275,26 @@ export class Game {
 
   private get viewportHeight(): number {
     return this.app.screen.height / this.renderScale;
+  }
+
+  private startTicker(): void {
+    this.app.ticker.maxFPS = 0;
+    this.app.ticker.minFPS = 0;
+    if (isTouchMobile()) {
+      this.app.ticker.start();
+      return;
+    }
+    // Desktop: drive the ticker ourselves so vsync / 60Hz RAF is not a ceiling.
+    this.app.ticker.stop();
+    this.uncapped = true;
+    const channel = new MessageChannel();
+    this.uncapChannel = channel;
+    channel.port1.onmessage = () => {
+      if (!this.uncapped) return;
+      this.app.ticker.update();
+      channel.port2.postMessage(null);
+    };
+    channel.port2.postMessage(null);
   }
 
   private readonly coverStoryFade = (): void => {
@@ -507,6 +529,11 @@ export class Game {
   }
 
   public destroy(): void {
+    this.uncapped = false;
+    if (this.uncapChannel) {
+      this.uncapChannel.port1.onmessage = null;
+      this.uncapChannel = null;
+    }
     this.app.ticker.remove(this.tick);
     this.app.renderer.off("resize", this.handleResize);
     this.touchControls?.destroy();

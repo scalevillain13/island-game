@@ -22,8 +22,9 @@ import { SplitTree } from "./IslandPack";
 import { buildTileTextureSet } from "./TileTextures";
 import { TileType } from "./TileType";
 
-const ROCK_MIN_SPACING_TILES = 7;
-const MAX_ROCKS = 140;
+const ROCK_SCATTER_SPACING = 4;
+const MAX_ROCKS_DESKTOP = 620;
+const MAX_ROCKS_MOBILE = 280;
 
 const BUSH_MIN_SPACING_TILES = 3;
 const MAX_BUSHES = 160;
@@ -162,11 +163,16 @@ export class ResourceManager {
         ? [...textures.rockProps, ...textures.pebbleProps]
         : [];
     const bushTex = nature?.bushes.length ? nature.bushes : textures?.bushProps ?? [];
+    const maxRocks = this.lightDensity ? MAX_ROCKS_MOBILE : MAX_ROCKS_DESKTOP;
     const chosenRocks: Array<{ x: number; y: number }> = [];
     const chosenBushes: Array<{ x: number; y: number }> = [];
 
+    if (rockTex.length > 0) {
+      this.placeRockVeins(islandMap, inventory, occupied, rockTex, chosenRocks, maxRocks, w, h);
+    }
+
     for (const t of openGround) {
-      if (chosenRocks.length >= MAX_ROCKS && chosenBushes.length >= MAX_BUSHES) break;
+      if (chosenRocks.length >= maxRocks && chosenBushes.length >= MAX_BUSHES) break;
       if (occupied[t.y * w + t.x]) continue;
 
       const world = islandMap.tileToWorld(t.x, t.y);
@@ -175,10 +181,11 @@ export class ResourceManager {
 
       if (
         rockTex.length > 0 &&
-        chosenRocks.length < MAX_ROCKS &&
-        this.spacingOk(chosenRocks, t.x, t.y, ROCK_MIN_SPACING_TILES)
+        chosenRocks.length < maxRocks &&
+        this.spacingOk(chosenRocks, t.x, t.y, ROCK_SCATTER_SPACING)
       ) {
         chosenRocks.push({ x: t.x, y: t.y });
+        occupied[t.y * w + t.x] = 1;
         const tex = pickVariant(rockTex, t.x, t.y, SALT_ROCK_TEX);
         this.nodes.push(
           new ResourceNode(
@@ -226,6 +233,117 @@ export class ResourceManager {
         );
       }
     }
+  }
+
+  /** Winding stone veins from mountain edges plus a few inland seams. */
+  private placeRockVeins(
+    islandMap: IslandMap,
+    inventory: ResourceInventory,
+    occupied: Uint8Array,
+    rockTex: Texture[],
+    chosenRocks: Array<{ x: number; y: number }>,
+    maxRocks: number,
+    w: number,
+    h: number,
+  ): void {
+    const foothills: Array<{ x: number; y: number }> = [];
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const tile = islandMap.getTileAt(x, y);
+        if (tile === TileType.WATER || tile === TileType.ROCK || tile === TileType.PATH) continue;
+        let nextToMountain = false;
+        for (let dy = -1; dy <= 1 && !nextToMountain; dy++) {
+          for (let dx = -1; dx <= 1; dx++) {
+            if (islandMap.getTileAt(x + dx, y + dy) === TileType.ROCK) {
+              nextToMountain = true;
+              break;
+            }
+          }
+        }
+        if (nextToMountain) foothills.push({ x, y });
+      }
+    }
+
+    for (const t of foothills) {
+      if (chosenRocks.length >= maxRocks) return;
+      if (occupied[t.y * w + t.x]) continue;
+      if (hashTile(t.x, t.y, 700) > 0.42) continue;
+      this.stampRock(islandMap, inventory, occupied, rockTex, chosenRocks, t.x, t.y, w);
+    }
+
+    const veinCount = this.lightDensity ? 9 : 16;
+    for (let i = 0; i < veinCount && chosenRocks.length < maxRocks; i++) {
+      const seed = foothills.length > 0
+        ? foothills[Math.floor(hashTile(i, 19, 710) * foothills.length)]!
+        : { x: Math.floor(w * (0.25 + hashTile(i, 20, 711) * 0.5)), y: Math.floor(h * (0.25 + hashTile(i, 21, 712) * 0.5)) };
+      let x = seed.x;
+      let y = seed.y;
+      const length = 16 + Math.floor(hashTile(i, 22, 713) * 22);
+      let dirX = hashTile(i, 23, 714) < 0.5 ? 1 : -1;
+      let dirY = hashTile(i, 24, 715) < 0.5 ? 1 : -1;
+      for (let step = 0; step < length && chosenRocks.length < maxRocks; step++) {
+        const tile = islandMap.getTileAt(x, y);
+        if (
+          tile === TileType.GRASS ||
+          tile === TileType.FOREST ||
+          tile === TileType.WOODS ||
+          tile === TileType.SAND
+        ) {
+          this.stampRock(islandMap, inventory, occupied, rockTex, chosenRocks, x, y, w);
+          if (hashTile(x, y, 716) < 0.35) {
+            this.stampRock(islandMap, inventory, occupied, rockTex, chosenRocks, x + dirY, y + dirX, w);
+          }
+        }
+        const turn = hashTile(x, y, 717 + i);
+        if (turn < 0.18) dirX = -dirX;
+        else if (turn < 0.36) dirY = -dirY;
+        if (hashTile(x, y, 718) < 0.55) x += dirX;
+        else y += dirY;
+        if (x < 2) x = 2;
+        else if (x >= w - 2) x = w - 3;
+        if (y < 2) y = 2;
+        else if (y >= h - 2) y = h - 3;
+      }
+    }
+  }
+
+  private stampRock(
+    islandMap: IslandMap,
+    inventory: ResourceInventory,
+    occupied: Uint8Array,
+    rockTex: Texture[],
+    chosenRocks: Array<{ x: number; y: number }>,
+    x: number,
+    y: number,
+    w: number,
+  ): void {
+    const tile = islandMap.getTileAt(x, y);
+    if (tile === TileType.WATER || tile === TileType.ROCK || tile === TileType.PATH) return;
+    if (y < 0 || x < 0) return;
+    if (occupied[y * w + x]) return;
+    chosenRocks.push({ x, y });
+    occupied[y * w + x] = 1;
+    const world = islandMap.tileToWorld(x, y);
+    const tex = pickVariant(rockTex, x, y, SALT_ROCK_TEX);
+    const jx = (hashTile(x, y, 719) - 0.5) * 6;
+    const jy = (hashTile(x, y, 720) - 0.5) * 4;
+    this.nodes.push(
+      new ResourceNode(
+        inventory,
+        world.worldX + TILE_SIZE / 2 + jx,
+        world.worldY + TILE_SIZE + jy,
+        {
+          texture: tex,
+          resourceType: "stone",
+          yieldAmount: RESOURCE_ROCK_YIELD,
+          hitsToHarvest: 1,
+          respawnMs: RESOURCE_ROCK_RESPAWN_MS,
+          scale: rockScale(tex, hashTile(x, y, SALT_ROCK_TEX + 3)) * (0.9 + hashTile(x, y, 721) * 0.45),
+          showGatherHint: true,
+        },
+        hashTile(x, y, SALT_WIND),
+      ),
+    );
   }
 
   private placeDenseWoodland(

@@ -15,7 +15,6 @@ import { TILE_SIZE } from "../config/constants";
  * PNG, these coordinates will need to be re-picked.
  */
 const GRASS_FILL_COORDS: ReadonlyArray<[number, number]> = [
-  [16, 16],
   [32, 16],
 ];
 
