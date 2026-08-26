@@ -4,31 +4,44 @@
     <meta charset="UTF-8" />
     <meta
       name="viewport"
-      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover"
+      content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover"
     />
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Остров" />
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="theme-color" content="#000000" />
+    <meta name="format-detection" content="telephone=no" />
+    <link rel="manifest" href="./manifest.json" />
     <title>Таинственный остров</title>
     <style>
       * {
         box-sizing: border-box;
         -webkit-tap-highlight-color: transparent;
       }
-      html,
+      html {
+        height: 100%;
+        height: 100dvh;
+        height: 100svh;
+        overflow: hidden;
+        background: #000;
+      }
       body {
         margin: 0;
         padding: 0;
+        position: fixed;
+        inset: 0;
         width: 100%;
         height: 100%;
         height: 100dvh;
+        height: 100svh;
         overflow: hidden;
         overscroll-behavior: none;
         touch-action: none;
         background: #000;
         user-select: none;
         -webkit-user-select: none;
+        -webkit-touch-callout: none;
       }
       @supports (-webkit-touch-callout: none) {
         html,
@@ -42,11 +55,10 @@
         width: 100%;
         height: 100%;
         height: 100dvh;
+        height: 100svh;
         overflow: hidden;
-      }
-      body.mobile-portrait #app {
-        visibility: hidden;
-        pointer-events: none;
+        padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+          env(safe-area-inset-left);
       }
       #app canvas {
         display: block;
@@ -54,23 +66,42 @@
         height: 100%;
         touch-action: none;
       }
+      /* Portrait on touch devices: block game entirely (works before JS). */
+      @media (hover: none) and (pointer: coarse) and (orientation: portrait) {
+        #app,
+        #touch-controls {
+          display: none !important;
+          visibility: hidden !important;
+          pointer-events: none !important;
+        }
+        #rotate-prompt {
+          display: flex !important;
+        }
+      }
+      body.mobile-portrait #app,
+      body.mobile-portrait #touch-controls {
+        display: none !important;
+        visibility: hidden !important;
+        pointer-events: none !important;
+      }
+      body.mobile-portrait #rotate-prompt {
+        display: flex !important;
+      }
       #rotate-prompt {
         display: none;
         position: fixed;
         inset: 0;
-        z-index: 100;
+        z-index: 100000;
         flex-direction: column;
         align-items: center;
         justify-content: center;
         gap: 1.25rem;
-        padding: 2rem;
+        padding: max(2rem, env(safe-area-inset-top)) max(2rem, env(safe-area-inset-right))
+          max(2rem, env(safe-area-inset-bottom)) max(2rem, env(safe-area-inset-left));
         background: radial-gradient(ellipse at center, #1a2430 0%, #06080c 70%);
         color: #f4eee0;
         font-family: Tahoma, "Segoe UI", sans-serif;
         text-align: center;
-      }
-      body.mobile-portrait #rotate-prompt {
-        display: flex;
       }
       #rotate-prompt .rotate-icon {
         width: 72px;
@@ -105,14 +136,14 @@
         margin: 0;
         font-size: 1.05rem;
         line-height: 1.5;
-        max-width: 16rem;
+        max-width: 18rem;
       }
       #touch-controls {
         display: none;
         position: fixed;
         inset: 0;
         pointer-events: none;
-        z-index: 20;
+        z-index: 99999;
       }
       #touch-controls.touch-controls--active {
         display: block;
@@ -122,6 +153,8 @@
         inset: 0;
         pointer-events: auto;
         touch-action: manipulation;
+        -webkit-user-select: none;
+        user-select: none;
       }
       .touch-joy {
         position: absolute;
@@ -139,14 +172,14 @@
         border-radius: 50%;
         background: radial-gradient(
           circle at 35% 30%,
-          rgba(48, 58, 72, 0.72) 0%,
-          rgba(12, 16, 22, 0.88) 55%,
-          rgba(6, 8, 12, 0.94) 100%
+          rgba(48, 58, 72, 0.82) 0%,
+          rgba(12, 16, 22, 0.92) 55%,
+          rgba(6, 8, 12, 0.96) 100%
         );
-        border: 2px solid rgba(255, 242, 168, 0.22);
+        border: 2px solid rgba(255, 242, 168, 0.28);
         box-shadow:
           0 4px 18px rgba(0, 0, 0, 0.45),
-          inset 0 1px 0 rgba(255, 255, 255, 0.08),
+          inset 0 1px 0 rgba(255, 255, 255, 0.1),
           inset 0 -8px 16px rgba(0, 0, 0, 0.35);
       }
       .touch-joy-ring::before {
@@ -154,14 +187,14 @@
         position: absolute;
         inset: 14px;
         border-radius: 50%;
-        border: 1px dashed rgba(255, 242, 168, 0.12);
+        border: 1px dashed rgba(255, 242, 168, 0.14);
       }
       .touch-joy--active .touch-joy-ring {
-        border-color: rgba(255, 242, 168, 0.42);
+        border-color: rgba(255, 242, 168, 0.48);
         box-shadow:
           0 4px 22px rgba(0, 0, 0, 0.5),
-          0 0 20px rgba(255, 242, 168, 0.08),
-          inset 0 1px 0 rgba(255, 255, 255, 0.1);
+          0 0 24px rgba(255, 242, 168, 0.12),
+          inset 0 1px 0 rgba(255, 255, 255, 0.12);
       }
       .touch-knob {
         position: absolute;
@@ -186,18 +219,18 @@
       .touch-joy--active .touch-knob {
         box-shadow:
           0 4px 14px rgba(0, 0, 0, 0.45),
-          0 0 12px rgba(255, 242, 168, 0.25),
+          0 0 14px rgba(255, 242, 168, 0.3),
           inset 0 2px 4px rgba(255, 255, 255, 0.4);
       }
       #touch-controls.touch-tap-flash .touch-tap-zone {
-        background: rgba(255, 242, 168, 0.04);
+        background: rgba(255, 242, 168, 0.05);
       }
     </style>
   </head>
   <body>
-    <div id="rotate-prompt" hidden>
+    <div id="rotate-prompt">
       <div class="rotate-icon" aria-hidden="true"></div>
-      <p>Поверните телефон горизонтально, чтобы играть</p>
+      <p>Поверните телефон горизонтально — игра только в альбомной ориентации</p>
     </div>
     <div id="app"></div>
     <script type="module" src="/src/main.ts"></script>

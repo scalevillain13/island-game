@@ -1,5 +1,6 @@
 import { Container, Graphics, Sprite, Text, TextStyle, Texture, Ticker } from "pixi.js";
 import { AssetLoader } from "../core/AssetLoader";
+import { isTouchMobile } from "../utils/mobileDetect";
 import { ResourceType } from "../state/ResourceInventory";
 import { cropTexture } from "../utils/helpers";
 import { buildTileTextureSet } from "../world/TileTextures";
@@ -442,7 +443,7 @@ export class HUD {
       this.interactionPrompt.visible = false;
       return;
     }
-    this.interactionPrompt.text = `[E] ${label}`;
+    this.interactionPrompt.text = isTouchMobile() ? label : `[E] ${label}`;
     this.interactionPrompt.visible = true;
   }
 

@@ -15,6 +15,8 @@ import { Player } from "../entities/Player";
 import { Camp } from "../entities/Camp";
 import { HUD } from "../ui/HUD";
 import { TouchControls } from "../ui/TouchControls";
+import { MobileShell } from "../ui/MobileShell";
+import { isMobilePortrait } from "../utils/mobileDetect";
 import { InteractionManager } from "../systems/InteractionManager";
 import { ResourceInventory } from "../state/ResourceInventory";
 import { buildIslandPack } from "../world/IslandPack";
@@ -83,6 +85,7 @@ export class Game {
   private storyOverlay = new StoryOverlay();
   private phase1!: Phase1Director;
   private touchControls: TouchControls | null = null;
+  private mobileShell: MobileShell | null = null;
   private renderScale = 3;
 
   public async init(mountEl: HTMLElement): Promise<void> {
@@ -128,6 +131,7 @@ export class Game {
 
     this.collisionGrid = new CollisionGrid(this.islandMap);
     this.input = new InputManager();
+    this.mobileShell = new MobileShell(mountEl, this.handleResize);
     this.touchControls = new TouchControls(mountEl, this.input);
 
     this.staticEntityLayer.sortableChildren = true;
@@ -294,6 +298,8 @@ export class Game {
   };
 
   private readonly tick = (): void => {
+    if (isMobilePortrait()) return;
+
     const deltaMS = this.app.ticker.deltaMS;
 
     this.phase1.update(deltaMS);
@@ -461,6 +467,7 @@ export class Game {
     this.app.ticker.remove(this.tick);
     this.app.renderer.off("resize", this.handleResize);
     this.touchControls?.destroy();
+    this.mobileShell?.destroy();
     this.input.destroy();
     this.hud.destroy();
     this.audio.destroy();

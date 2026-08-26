@@ -1,5 +1,6 @@
 import { Container, Sprite, Text, TextStyle, Texture } from "pixi.js";
-import { TILE_SIZE } from "../config/constants";
+import { AMBIENT_NIGHT_DELAY_MS, NIGHT_FADE_MS, TILE_SIZE } from "../config/constants";
+import { Phase1Save, loadPhase1Save, persistPhase1Save } from "./phase1Flags";
 import { InputManager } from "../core/InputManager";
 import { AmbientAudio } from "../audio/AmbientAudio";
 import { Player } from "../entities/Player";
@@ -20,7 +21,6 @@ import {
   thought,
   titleCard,
 } from "./StoryOverlay";
-import { Phase1Save, loadPhase1Save, persistPhase1Save } from "./phase1Flags";
 
 export interface Phase1Context {
   overlay: StoryOverlay;
@@ -58,6 +58,7 @@ export class Phase1Director {
   private treeProp: StoryProp | null = null;
   private campNearMs = 0;
   private afterSilhouetteMs = 0;
+  private playTimeMs = 0;
 
   constructor(ctx: Phase1Context) {
     this.ctx = ctx;
@@ -89,9 +90,15 @@ export class Phase1Director {
 
   public update(deltaMS: number): void {
     this.ctx.overlay.update(deltaMS, this.ctx.input);
+    this.playTimeMs += deltaMS;
+
     if (this.nightFading) {
-      this.nightAmount = Math.min(1, this.nightAmount + deltaMS / 14000);
+      this.nightAmount = Math.min(1, this.nightAmount + deltaMS / NIGHT_FADE_MS);
       if (this.nightAmount >= 1) this.nightFading = false;
+    }
+
+    if (!this.save.nightDone && this.playTimeMs >= AMBIENT_NIGHT_DELAY_MS) {
+      this.beginNight();
     }
 
     if (this.save.complete) return;

@@ -44,8 +44,11 @@ export function resolveRenderScale(screenW: number, screenH: number): number {
   return 3;
 }
 
-// TODO(day-night cycle): add DAY_LENGTH_SECONDS / NIGHT_TINT_COLOR here once
-// that system exists.
+/** Real-time night fade duration once night begins (ms). */
+export const NIGHT_FADE_MS = 14_000;
+
+/** Wall-clock delay before ambient night starts (~2 minutes). */
+export const AMBIENT_NIGHT_DELAY_MS = 120_000;
 
 // --- Interaction (Phase 2) ---
 /** Key used for all world interactions (gather, camp, later: NPCs/chests/doors). */

@@ -1,28 +1,20 @@
 import { InputManager } from "../core/InputManager";
+import { isMobileLandscape, isTouchMobile } from "../utils/mobileDetect";
 
 const JOYSTICK_SIZE = 128;
 const KNOB_SIZE = 52;
 const DEAD_ZONE = 0.12;
-const TAP_SLOP_PX = 14;
-
-function isTouchDevice(): boolean {
-  return window.matchMedia("(pointer: coarse)").matches || navigator.maxTouchPoints > 0;
-}
-
-function isLandscape(): boolean {
-  return window.innerWidth > window.innerHeight;
-}
+const TAP_SLOP_PX = 18;
 
 /**
- * Mobile-only landscape controls: styled joystick + tap-anywhere to interact (E).
- * Hidden entirely on desktop (fine pointer, no touch).
+ * Mobile landscape: styled joystick + tap anywhere (except stick) = interact.
+ * Hidden on desktop. Portrait blocked via CSS + paused game loop.
  */
 export class TouchControls {
   private readonly root: HTMLDivElement;
   private readonly tapZone: HTMLDivElement;
   private readonly joystick: HTMLDivElement;
   private readonly knob: HTMLDivElement;
-  private readonly rotatePrompt: HTMLDivElement | null;
   private readonly input: InputManager;
 
   private activeJoyPointerId: number | null = null;
@@ -30,13 +22,13 @@ export class TouchControls {
   private joyCenterY = 0;
   private touchUiActive = false;
   private tapPointerId: number | null = null;
+  private tapActive = false;
   private tapStartX = 0;
   private tapStartY = 0;
   private orientationLocked = false;
 
   constructor(mountEl: HTMLElement, input: InputManager) {
     this.input = input;
-    this.rotatePrompt = document.getElementById("rotate-prompt") as HTMLDivElement | null;
 
     this.root = document.createElement("div");
     this.root.id = "touch-controls";
@@ -54,12 +46,14 @@ export class TouchControls {
     this.knob = this.root.querySelector(".touch-knob") as HTMLDivElement;
 
     this.joystick.addEventListener("pointerdown", this.onJoyDown);
-    this.tapZone.addEventListener("pointerdown", this.onTapDown);
-    this.tapZone.addEventListener("pointerup", this.onTapUp);
-    this.tapZone.addEventListener("pointercancel", this.onTapUp);
 
-    window.matchMedia("(pointer: coarse)").addEventListener("change", () => this.syncLayout());
-    window.matchMedia("(orientation: landscape)").addEventListener("change", () => this.syncLayout());
+    const tapOpts: AddEventListenerOptions = { passive: false };
+    this.tapZone.addEventListener("pointerdown", this.onTapDown, tapOpts);
+    this.tapZone.addEventListener("pointerup", this.onTapUp, tapOpts);
+    this.tapZone.addEventListener("pointercancel", this.onTapUp, tapOpts);
+    this.tapZone.addEventListener("touchend", this.onTapTouchEnd, tapOpts);
+
+    window.matchMedia("(orientation: landscape)").addEventListener("change", this.syncLayout);
     window.addEventListener("resize", this.syncLayout);
     window.addEventListener("orientationchange", this.syncLayout);
 
@@ -67,36 +61,18 @@ export class TouchControls {
   }
 
   private readonly syncLayout = (): void => {
-    const touch = isTouchDevice();
-    const landscape = isLandscape();
-    this.touchUiActive = touch && landscape;
-
+    this.touchUiActive = isMobileLandscape();
     this.root.classList.toggle("touch-controls--active", this.touchUiActive);
-    document.body.classList.toggle("mobile-touch", touch);
-    document.body.classList.toggle("mobile-landscape", touch && landscape);
-    document.body.classList.toggle("mobile-portrait", touch && !landscape);
-
-    if (this.rotatePrompt) {
-      this.rotatePrompt.hidden = !touch || landscape;
-    }
-
-    if (!this.touchUiActive) {
-      this.resetJoystick();
-    }
+    if (!this.touchUiActive) this.resetJoystick();
   };
 
   private tryLockLandscape(): void {
-    if (this.orientationLocked || !isTouchDevice()) return;
+    if (this.orientationLocked || !isTouchMobile()) return;
     const orientation = screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> };
     if (!orientation?.lock) return;
-    orientation
-      .lock("landscape")
-      .then(() => {
-        this.orientationLocked = true;
-      })
-      .catch(() => {
-        /* iOS Safari often blocks until installed as PWA — overlay still guides the user. */
-      });
+    orientation.lock("landscape").then(() => {
+      this.orientationLocked = true;
+    }).catch(() => undefined);
   }
 
   private readonly onJoyDown = (e: PointerEvent): void => {
@@ -128,22 +104,42 @@ export class TouchControls {
   };
 
   private readonly onTapDown = (e: PointerEvent): void => {
-    if (!this.touchUiActive || e.pointerType === "mouse") return;
+    if (!this.touchUiActive) return;
+    if (e.pointerType === "mouse") return;
     this.tryLockLandscape();
+    this.tapActive = true;
     this.tapPointerId = e.pointerId;
     this.tapStartX = e.clientX;
     this.tapStartY = e.clientY;
   };
 
-  private readonly onTapUp = (e: PointerEvent): void => {
-    if (!this.touchUiActive || e.pointerId !== this.tapPointerId) return;
-    this.tapPointerId = null;
-    const dx = e.clientX - this.tapStartX;
-    const dy = e.clientY - this.tapStartY;
-    if (dx * dx + dy * dy > TAP_SLOP_PX * TAP_SLOP_PX) return;
+  private fireTapInteract(): void {
     this.input.queueTouchInteract();
     this.root.classList.add("touch-tap-flash");
     window.setTimeout(() => this.root.classList.remove("touch-tap-flash"), 90);
+  }
+
+  private tryFinishTap(clientX: number, clientY: number): void {
+    if (!this.touchUiActive || !this.tapActive) return;
+    this.tapActive = false;
+    this.tapPointerId = null;
+    const dx = clientX - this.tapStartX;
+    const dy = clientY - this.tapStartY;
+    if (dx * dx + dy * dy > TAP_SLOP_PX * TAP_SLOP_PX) return;
+    this.fireTapInteract();
+  }
+
+  private readonly onTapUp = (e: PointerEvent): void => {
+    if (this.tapPointerId !== null && e.pointerId !== this.tapPointerId) return;
+    this.tryFinishTap(e.clientX, e.clientY);
+  };
+
+  /** Safari iOS: touchend is more reliable than pointerup for full-screen taps. */
+  private readonly onTapTouchEnd = (e: TouchEvent): void => {
+    if (!this.touchUiActive || !this.tapActive || e.changedTouches.length === 0) return;
+    e.preventDefault();
+    const t = e.changedTouches[0]!;
+    this.tryFinishTap(t.clientX, t.clientY);
   };
 
   private updateKnob(clientX: number, clientY: number): void {
@@ -184,6 +180,5 @@ export class TouchControls {
     window.removeEventListener("orientationchange", this.syncLayout);
     this.resetJoystick();
     this.root.remove();
-    document.body.classList.remove("mobile-touch", "mobile-landscape", "mobile-portrait");
   }
 }

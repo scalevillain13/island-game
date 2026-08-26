@@ -2,6 +2,7 @@ import { Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { InputManager } from "../core/InputManager";
 import { INTERACT_KEY } from "../config/constants";
 import { clamp } from "../utils/helpers";
+import { interactHint } from "../utils/mobileDetect";
 import { StoryArt } from "./StoryArt";
 
 export type LineVoice = "thought" | "radio" | "hero" | "title";
@@ -81,7 +82,7 @@ export class StoryOverlay {
     this.line.visible = false;
 
     this.skipHint = new Text({
-      text: "E — дальше",
+      text: interactHint("дальше"),
       style: new TextStyle({
         fill: 0x9aa0a6,
         fontSize: 11,
@@ -127,6 +128,7 @@ export class StoryOverlay {
     this.skipHint.y = height - 86;
     this.inspectRoot.x = (width - 280) / 2;
     this.inspectRoot.y = (height - 168) / 2;
+    this.skipHint.text = interactHint("дальше");
   }
 
   public play(cues: Cue[]): Promise<void> {
@@ -256,6 +258,7 @@ export class StoryOverlay {
     }
     if (cue.type === "inspectPhoto") {
       this.openPhoto(cue.flipped);
+      return;
     }
   }
 
@@ -329,7 +332,7 @@ export class StoryOverlay {
     });
 
     const hint = new Text({
-      text: "E — взять фотографию",
+      text: interactHint("взять фотографию"),
       style: new TextStyle({ fill: 0x9aa0a6, fontSize: 11, fontFamily: FONT }),
     });
     hint.x = 14;
@@ -341,6 +344,7 @@ export class StoryOverlay {
     this.waitingInspect = true;
     this.inspectRoot.visible = true;
     this.skipHint.visible = true;
+    this.skipHint.text = interactHint("закрыть");
     this.inspectRoot.removeChildren();
     this.inspectBg.clear();
     this.inspectBg.roundRect(0, 0, 280, 168, 6).fill({ color: 0x101418, alpha: 0.92 }).stroke({ color: 0x5a4a30, width: 2 });
