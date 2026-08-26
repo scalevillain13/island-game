@@ -1,6 +1,6 @@
 import { Container, Graphics, Sprite, Text, TextStyle, Texture, Ticker } from "pixi.js";
 import { AssetLoader } from "../core/AssetLoader";
-import { isTouchMobile } from "../utils/mobileDetect";
+import { isCompactUi, isTouchMobile } from "../utils/mobileDetect";
 import { ResourceType } from "../state/ResourceInventory";
 import { cropTexture } from "../utils/helpers";
 import { buildTileTextureSet } from "../world/TileTextures";
@@ -354,40 +354,63 @@ export class HUD {
 
   /** Repositions screen-anchored elements. Call on init + every window resize. */
   public resize(screenWidth: number, screenHeight: number): void {
-    const safeTop = 8;
-    const safeBottom = Math.max(12, Number.parseFloat(getComputedStyle(document.documentElement).fontSize) > 0 ? 12 : 12);
+    const compact = isCompactUi(screenWidth, screenHeight);
+    const safeTop = compact ? 6 : 8;
+    const safeBottom = compact ? 10 : 12;
     const hotbarWidth = HOTBAR_SLOT_COUNT * HOTBAR_SLOT_SIZE + (HOTBAR_SLOT_COUNT - 1) * HOTBAR_SLOT_GAP;
+
+    this.fpsText.visible = !compact;
+    this.hotbarContainer.visible = !compact;
+
     this.hotbarContainer.x = (screenWidth - hotbarWidth) / 2;
     this.hotbarContainer.y = screenHeight - HOTBAR_SLOT_SIZE - HOTBAR_BOTTOM_MARGIN - safeBottom;
 
-    this.staminaBarBg.x = (screenWidth - STAMINA_BAR_WIDTH) / 2;
-    this.staminaBarBg.y = this.hotbarContainer.y - STAMINA_BAR_GAP_ABOVE_HOTBAR - STAMINA_BAR_HEIGHT;
+    this.staminaBarBg.x = compact
+      ? Math.max(screenWidth * 0.42, (screenWidth - STAMINA_BAR_WIDTH) / 2)
+      : (screenWidth - STAMINA_BAR_WIDTH) / 2;
+    this.staminaBarBg.y = compact
+      ? screenHeight - STAMINA_BAR_HEIGHT - safeBottom
+      : this.hotbarContainer.y - STAMINA_BAR_GAP_ABOVE_HOTBAR - STAMINA_BAR_HEIGHT;
     this.staminaBarFill.x = this.staminaBarBg.x;
     this.staminaBarFill.y = this.staminaBarBg.y;
 
-    if (screenWidth < 1100) this.resourcePanel.scale.set(0.86);
-    else this.resourcePanel.scale.set(1);
-    this.resourcePanel.x = screenWidth - RESOURCE_PANEL_WIDTH * this.resourcePanel.scale.x - 10;
+    const resScale = compact
+      ? Math.min(0.62, (screenWidth * 0.42) / RESOURCE_PANEL_WIDTH)
+      : screenWidth < 1100
+        ? 0.86
+        : 1;
+    this.resourcePanel.scale.set(resScale);
+    this.resourcePanel.x = screenWidth - RESOURCE_PANEL_WIDTH * resScale - (compact ? 6 : 10);
     this.resourcePanel.y = safeTop;
 
     this.interactionPrompt.x = screenWidth / 2;
-    this.promptBaseY = this.staminaBarBg.y - 10;
+    this.interactionPrompt.style.fontSize = compact ? 11 : 12;
+    this.promptBaseY = this.staminaBarBg.y - (compact ? 8 : 10);
     this.interactionPrompt.y = this.promptBaseY;
 
     this.toastText.x = screenWidth / 2;
-    this.toastText.y = screenHeight * 0.22;
+    this.toastText.y = screenHeight * (compact ? 0.18 : 0.22);
+    this.toastText.style.fontSize = compact ? 12 : 14;
 
-    this.objectiveWrapWidth = Math.min(320, Math.max(180, screenWidth * 0.28));
+    const gap = compact ? 8 : 12;
+    this.objectiveWrapWidth = compact
+      ? Math.max(96, this.resourcePanel.x - gap - 16)
+      : Math.min(320, Math.max(180, screenWidth * 0.28));
+    this.objectiveTitle.style.fontSize = compact ? 9 : 11;
+    this.objectiveBody.style.fontSize = compact ? 11 : 12;
+    this.objectiveBody.style.lineHeight = compact ? 14 : 16;
     this.objectiveBody.style.wordWrapWidth = this.objectiveWrapWidth;
     this.layoutObjectivePanel();
-    this.objectivePanel.x = 8;
-    this.objectivePanel.y = safeTop + 20;
+    this.objectivePanel.x = compact ? 6 : 8;
+    this.objectivePanel.y = compact ? safeTop : safeTop + 20;
 
     this.fpsText.x = 8;
     this.fpsText.y = safeTop;
 
-    this.campPanel.x = (screenWidth - 150) / 2;
-    this.campPanel.y = (screenHeight - 108) / 2;
+    const campScale = compact && screenWidth < 520 ? 0.85 : 1;
+    this.campPanel.scale.set(campScale);
+    this.campPanel.x = (screenWidth - 150 * campScale) / 2;
+    this.campPanel.y = (screenHeight - 108 * campScale) / 2;
   }
 
   /** Called every frame by Game's tick with the current FPS, and advances toast fade timing. */
@@ -488,11 +511,17 @@ export class HUD {
   }
 
   private layoutObjectivePanel(): void {
-    const padX = 12;
-    const padY = 10;
-    const minWidth = 200;
-    const width = Math.ceil(Math.max(minWidth, this.objectiveTitle.width, this.objectiveBody.width) + padX * 2);
-    const bodyHeight = Math.max(this.objectiveBody.height, 16);
+    const compact = isCompactUi();
+    const padX = compact ? 8 : 12;
+    const padY = compact ? 7 : 10;
+    this.objectiveTitle.x = padX;
+    this.objectiveTitle.y = compact ? 5 : 8;
+    this.objectiveBody.x = padX;
+    this.objectiveBody.y = compact ? 18 : 26;
+    const minWidth = compact ? 96 : 200;
+    const inner = Math.max(this.objectiveTitle.width, this.objectiveBody.width);
+    const width = Math.ceil(Math.min(this.objectiveWrapWidth + padX * 2, Math.max(minWidth, inner + padX * 2)));
+    const bodyHeight = Math.max(this.objectiveBody.height, 14);
     const height = Math.ceil(this.objectiveBody.y + bodyHeight + padY);
     this.objectiveBg.clear();
     this.objectiveBg.roundRect(0, 0, width, height, 6).fill(PANEL_FILL).stroke(PANEL_STROKE);

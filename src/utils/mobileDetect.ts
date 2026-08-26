@@ -30,3 +30,9 @@ export function isMobilePortrait(): boolean {
 export function interactHint(action = "дальше"): string {
   return isTouchMobile() ? `Нажми на экран — ${action}` : `E — ${action}`;
 }
+
+/** Short landscape phones (iPhone 12/16) and any touch device. */
+export function isCompactUi(screenWidth = window.innerWidth, screenHeight = window.innerHeight): boolean {
+  if (isTouchMobile()) return true;
+  return Math.min(screenWidth, screenHeight) <= 500 || screenWidth < 820;
+}

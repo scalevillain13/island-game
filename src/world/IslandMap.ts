@@ -8,7 +8,6 @@ import { buildMountainTextures } from "./ProceduralNature";
 import { IslandPackTextures } from "./IslandPack";
 import { NaturePackTextures } from "./NaturePack";
 import { buildGrasslandTextures, GrasslandTextureSet } from "./GrasslandTextures";
-import { buildStreamTextures, StreamTextureSet } from "./StreamTextures";
 
 /** How often the water animation advances to its next frame (8-frame loop, so this stays smooth). */
 const WATER_FRAME_INTERVAL_MS = 100;
@@ -113,7 +112,6 @@ export class IslandMap {
   private grid: TileType[][];
   private textures: TileTextureSet | undefined;
   private grassland: GrasslandTextureSet | undefined;
-  private streamTextures: StreamTextureSet | undefined;
   private oceanFill: TilingSprite | undefined;
   private readonly mountainTextures: Texture[];
   private readonly pack: IslandPackTextures | undefined;
@@ -125,7 +123,6 @@ export class IslandMap {
   public woodlandCenter = { x: 0, y: 0 };
   public woodlandRadius = 0;
   private woodlands: WoodlandSpec[] = [];
-  private readonly streamTiles: Array<{ x: number; y: number }> = [];
 
   /** Tile coordinate of the "cave mouth" decoration, or null if no rock patch was placed. */
   private caveTile: { x: number; y: number } | null = null;
@@ -154,7 +151,6 @@ export class IslandMap {
 
     this.textures = buildTileTextureSet(AssetLoader.get("tileset"), AssetLoader.get("waterAnim"));
     this.grassland = buildGrasslandTextures(AssetLoader.get("grassland"));
-    this.streamTextures = buildStreamTextures(AssetLoader.get("punyworld"));
     if (!this.textures) {
       console.warn("[IslandMap] Tileset texture missing, falling back to flat colored tiles.");
     }
@@ -244,7 +240,6 @@ export class IslandMap {
     this.stampWoodlands(grid, centerX, centerY, maxRadius);
     this.carveOpenWoodlandClearings(grid);
     this.carveFootpaths(grid, Math.round(centerX), Math.round(centerY));
-    this.carveStream(grid, Math.round(centerX), Math.round(centerY), maxRadius);
     return grid;
   }
 
@@ -448,164 +443,6 @@ export class IslandMap {
   }
 
   /**
-   * Winding shallow creek from the NW woods down toward the southeast coast.
-   * Walkable on purpose — no crossing mechanic.
-   */
-  private carveStream(grid: TileType[][], campX: number, campY: number, maxRadius: number): void {
-    this.streamTiles.length = 0;
-    const startX = Math.round(this.woodlandCenter.x + 8);
-    const startY = Math.round(this.woodlandCenter.y + this.woodlandRadius * 0.55);
-    const mouth = this.findStreamMouth(grid, campX, campY, maxRadius);
-    const poolX = Math.round(campX + 0.18 * maxRadius);
-    const poolY = Math.round(campY + 0.12 * maxRadius);
-    const bend1x = Math.round(startX + (poolX - startX) * 0.42 - 0.07 * maxRadius);
-    const bend1y = Math.round(startY + (poolY - startY) * 0.38 + 0.05 * maxRadius);
-    const bend2x = Math.round(poolX + (mouth.x - poolX) * 0.45 + 0.06 * maxRadius);
-    const bend2y = Math.round(poolY + (mouth.y - poolY) * 0.4 - 0.04 * maxRadius);
-
-    this.walkStream(grid, startX, startY, bend1x, bend1y, campX, campY, 811, false);
-    this.walkStream(grid, bend1x, bend1y, poolX, poolY, campX, campY, 817, true);
-    this.paintStreamPool(grid, poolX, poolY, campX, campY, 3);
-    this.walkStream(grid, poolX, poolY, bend2x, bend2y, campX, campY, 823, true);
-    this.walkStream(grid, bend2x, bend2y, mouth.x, mouth.y, campX, campY, 829, true);
-    this.carveExtraStreams(grid, campX, campY, maxRadius);
-
-    const height = grid.length;
-    const width = grid[0]?.length ?? 0;
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (grid[y]![x] === TileType.STREAM) this.streamTiles.push({ x, y });
-      }
-    }
-  }
-
-  private findStreamMouth(
-    grid: TileType[][],
-    campX: number,
-    campY: number,
-    maxRadius: number,
-  ): { x: number; y: number } {
-    const height = grid.length;
-    const width = grid[0]?.length ?? 0;
-    let best: { x: number; y: number; score: number } | null = null;
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
-        if (grid[y]![x] !== TileType.SAND) continue;
-        const waterNear =
-          grid[y + 1]?.[x] === TileType.WATER ||
-          grid[y]?.[x + 1] === TileType.WATER ||
-          grid[y]?.[x - 1] === TileType.WATER;
-        if (!waterNear) continue;
-        const dx = x - campX;
-        const dy = y - campY;
-        if (dx < 10 || dy < 8) continue;
-        const score = Math.abs(dx - 0.42 * maxRadius) + Math.abs(dy - 0.38 * maxRadius);
-        if (!best || score < best.score) best = { x, y, score };
-      }
-    }
-    return best ?? { x: campX + Math.round(0.5 * maxRadius), y: campY + Math.round(0.48 * maxRadius) };
-  }
-
-  /** Additional creek branches — tributaries from woodlands toward open ground. */
-  private carveExtraStreams(grid: TileType[][], campX: number, campY: number, maxRadius: number): void {
-    const se = this.woodlands[1];
-    if (se) {
-      const startX = Math.round(se.x - se.radius * 0.35);
-      const startY = Math.round(se.y + se.radius * 0.12);
-      const midX = Math.round(campX + 0.22 * maxRadius);
-      const midY = Math.round(campY + 0.3 * maxRadius);
-      const endX = Math.round(campX + 0.34 * maxRadius);
-      const endY = Math.round(campY + 0.42 * maxRadius);
-      this.walkStream(grid, startX, startY, midX, midY, campX, campY, 901, true);
-      this.paintStreamPool(grid, midX, midY, campX, campY, 2);
-      this.walkStream(grid, midX, midY, endX, endY, campX, campY, 907, true);
-    }
-
-    const forkX = Math.round(this.woodlandCenter.x + 12);
-    const forkY = Math.round(this.woodlandCenter.y + this.woodlandRadius * 0.42);
-    const forkEndX = Math.round(this.woodlandCenter.x + this.woodlandRadius * 0.62);
-    const forkEndY = Math.round(this.woodlandCenter.y + this.woodlandRadius * 0.72);
-    this.walkStream(grid, forkX, forkY, forkEndX, forkEndY, campX, campY, 913, true);
-
-    const westX = Math.round(campX - 0.28 * maxRadius);
-    const westY = Math.round(campY + 0.08 * maxRadius);
-    const westEndX = Math.round(campX - 0.12 * maxRadius);
-    const westEndY = Math.round(campY + 0.2 * maxRadius);
-    this.walkStream(grid, westX, westY, westEndX, westEndY, campX, campY, 919, true);
-    this.paintStreamPool(grid, westEndX, westEndY, campX, campY, 2);
-  }
-
-  private walkStream(
-    grid: TileType[][],
-    x0: number,
-    y0: number,
-    x1: number,
-    y1: number,
-    campX: number,
-    campY: number,
-    salt: number,
-    widenSometimes: boolean,
-  ): void {
-    let x = x0;
-    let y = y0;
-    const height = grid.length;
-    const width = grid[0]?.length ?? 0;
-    for (let step = 0; step < 900; step++) {
-      if (x === x1 && y === y1) break;
-      this.tryPaintStream(grid, x, y, campX, campY);
-      if (widenSometimes && hashTile(x, y, salt + 4) < 0.22) {
-        this.tryPaintStream(grid, x + 1, y, campX, campY);
-        this.tryPaintStream(grid, x, y + 1, campX, campY);
-      }
-      const jitter = hashTile(x, y, salt);
-      if (jitter < 0.18) {
-        const side = hashTile(x, y, salt + 9) < 0.5 ? 1 : -1;
-        if (Math.abs(x1 - x) >= Math.abs(y1 - y)) y += side;
-        else x += side;
-      } else if (jitter < 0.42 && x !== x1) x += x1 > x ? 1 : -1;
-      else if (jitter < 0.66 && y !== y1) y += y1 > y ? 1 : -1;
-      else if (Math.abs(x1 - x) >= Math.abs(y1 - y) && x !== x1) x += x1 > x ? 1 : -1;
-      else if (y !== y1) y += y1 > y ? 1 : -1;
-      else if (x !== x1) x += x1 > x ? 1 : -1;
-      if (x < 0) x = 0;
-      else if (x >= width) x = width - 1;
-      if (y < 0) y = 0;
-      else if (y >= height) y = height - 1;
-    }
-    this.tryPaintStream(grid, x1, y1, campX, campY);
-  }
-
-  private paintStreamPool(
-    grid: TileType[][],
-    cx: number,
-    cy: number,
-    campX: number,
-    campY: number,
-    radius: number,
-  ): void {
-    for (let dy = -radius; dy <= radius; dy++) {
-      for (let dx = -radius; dx <= radius; dx++) {
-        if (dx * dx + dy * dy > radius * radius + 1) continue;
-        this.tryPaintStream(grid, cx + dx, cy + dy, campX, campY);
-      }
-    }
-  }
-
-  private tryPaintStream(grid: TileType[][], x: number, y: number, campX: number, campY: number): void {
-    const row = grid[y];
-    if (!row) return;
-    const tile = row[x];
-    if (tile === undefined) return;
-    if (tile === TileType.WATER || tile === TileType.ROCK) return;
-    const cdx = x - campX;
-    const cdy = y - campY;
-    if (cdx * cdx + cdy * cdy < 12 * 12) return;
-    if (tile === TileType.GRASS || tile === TileType.FOREST || tile === TileType.WOODS || tile === TileType.PATH || tile === TileType.SAND) {
-      row[x] = TileType.STREAM;
-    }
-  }
-
-  /**
    * Scatters `count` patches around the island interior at deterministic
    * pseudo-random angles/radii/sizes (seeded by `seed` + patch index, via
    * hashTile — never Math.random, so the island layout never changes
@@ -760,32 +597,7 @@ export class IslandMap {
     } else if (tile === TileType.PATH) {
       fillSet = this.grassland?.pathFill ?? this.textures.sandFill;
     } else if (tile === TileType.STREAM) {
-      const grassSet = this.grassland?.grassFill ?? this.textures.grassFill;
-      const under = new Sprite(pickVariant(grassSet, tileX, tileY, SALT_VARIANT));
-      under.x = worldX;
-      under.y = worldY;
-      under.roundPixels = true;
-      container.addChild(under);
-      if (this.streamTextures) {
-        const n = this.getTileAt(tileX, tileY - 1) === TileType.STREAM;
-        const e = this.getTileAt(tileX + 1, tileY) === TileType.STREAM;
-        const s = this.getTileAt(tileX, tileY + 1) === TileType.STREAM;
-        const w = this.getTileAt(tileX - 1, tileY) === TileType.STREAM;
-        const sprite = new Sprite(
-          this.streamTextures.pick(n, e, s, w, Math.floor(hashTile(tileX, tileY, 330) * 4)),
-        );
-        sprite.x = worldX;
-        sprite.y = worldY;
-        sprite.roundPixels = true;
-        container.addChild(sprite);
-      } else {
-        const sprite = new Sprite(this.textures.waterFill);
-        sprite.x = worldX;
-        sprite.y = worldY;
-        sprite.roundPixels = true;
-        container.addChild(sprite);
-      }
-      return;
+      fillSet = this.grassland?.grassFill ?? this.textures.grassFill;
     } else {
       fillSet = this.grassland?.grassFill ?? this.textures.grassFill;
     }
@@ -869,7 +681,6 @@ export class IslandMap {
         // Keep the camp clearing readable.
         if (Math.abs(x - centerX) < 3 && Math.abs(y - centerY) < 3) continue;
 
-        const nearStream = this.adjacentToStream(x, y);
         const chance =
           tile === TileType.FOREST
             ? DECORATION_CHANCE_FOREST
@@ -877,12 +688,10 @@ export class IslandMap {
               ? DECORATION_CHANCE_SAND
               : tile === TileType.WOODS
                 ? DECORATION_CHANCE_FOREST * 0.5
-                : nearStream
-                  ? DECORATION_CHANCE_GRASS * 2.4
-                  : DECORATION_CHANCE_GRASS;
+                : DECORATION_CHANCE_GRASS;
         if (hashTile(x, y, SALT_DECO_CHANCE) >= chance) continue;
 
-        const picked = nearStream ? this.pickStreamBankDecoration(tile, x, y) : this.pickDecoration(tile, x, y);
+        const picked = this.pickDecoration(tile, x, y);
         if (!picked) continue;
 
         const sprite = new Sprite(picked.texture);
@@ -967,45 +776,6 @@ export class IslandMap {
     return { texture: pickVariant(textures.bushProps, x, y, SALT_DECO_KIND + 5), scale: size * 0.85, flip: false, sway: true, kind: "bush" };
   }
 
-  private adjacentToStream(x: number, y: number): boolean {
-    for (let dy = -1; dy <= 1; dy++) {
-      for (let dx = -1; dx <= 1; dx++) {
-        if (dx === 0 && dy === 0) continue;
-        if (this.getTileAt(x + dx, y + dy) === TileType.STREAM) return true;
-      }
-    }
-    return false;
-  }
-
-  private pickStreamBankDecoration(
-    tile: TileType,
-    x: number,
-    y: number,
-  ): { texture: Texture; scale: number; flip: boolean; sway: boolean; kind: string } | null {
-    const nature = this.nature;
-    const textures = this.textures;
-    if (!textures) return null;
-    const roll = hashTile(x, y, SALT_DECO_KIND + 21);
-    const flip = hashTile(x, y, SALT_DECO_FLIP) < 0.5;
-    const size = 0.65 + hashTile(x, y, SALT_DECO_SIZE) * 0.2;
-    if (nature) {
-      if (roll < 0.34) {
-        return { texture: pickVariant(nature.grasses, x, y, SALT_DECO_KIND + 22), scale: size * 0.7, flip: false, sway: true, kind: "grass" };
-      }
-      if (roll < 0.55 && nature.rocks.length > 0) {
-        return { texture: pickVariant(nature.rocks, x, y, SALT_DECO_KIND + 23), scale: size * 0.45, flip, sway: false, kind: "rock" };
-      }
-      if (roll < 0.72) {
-        return { texture: pickVariant(nature.bushes, x, y, SALT_DECO_KIND + 24), scale: size * 0.5, flip: false, sway: true, kind: "bush" };
-      }
-      if (this.pack && roll < 0.84) {
-        return { texture: this.pack.log, scale: 0.22 + size * 0.08, flip, sway: false, kind: "log" };
-      }
-      return { texture: pickVariant(nature.flowers, x, y, SALT_DECO_KIND + 25), scale: size * 0.65, flip: false, sway: false, kind: "flower" };
-    }
-    return this.pickDecoration(tile, x, y);
-  }
-
   /**
    * Per-frame upkeep: advances the looping water animation and the subtle
    * foliage sway. Call once per frame from Game's tick. Both effects only
@@ -1088,19 +858,9 @@ export class IslandMap {
     return best?.style ?? "dense";
   }
 
-  /** World-pixel distance to the nearest creek tile. Large if none. */
-  public nearestStreamDist(worldX: number, worldY: number): number {
-    if (this.streamTiles.length === 0) return 9999;
-    let best = Infinity;
-    for (const t of this.streamTiles) {
-      const cx = t.x * TILE_SIZE + TILE_SIZE / 2;
-      const cy = t.y * TILE_SIZE + TILE_SIZE / 2;
-      const dx = worldX - cx;
-      const dy = worldY - cy;
-      const d = dx * dx + dy * dy;
-      if (d < best) best = d;
-    }
-    return Math.sqrt(best);
+  /** World-pixel distance to the nearest creek tile. Always far — streams removed. */
+  public nearestStreamDist(_worldX: number, _worldY: number): number {
+    return 9999;
   }
 
   /** South-shore sand spawn for Phase 1. */

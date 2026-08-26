@@ -1,8 +1,6 @@
 import { InputManager } from "../core/InputManager";
 import { isMobileLandscape, isTouchMobile } from "../utils/mobileDetect";
 
-const JOYSTICK_SIZE = 128;
-const KNOB_SIZE = 52;
 const DEAD_ZONE = 0.12;
 const TAP_SLOP_PX = 18;
 
@@ -143,7 +141,7 @@ export class TouchControls {
   };
 
   private updateKnob(clientX: number, clientY: number): void {
-    const maxR = (JOYSTICK_SIZE - KNOB_SIZE) / 2;
+    const maxR = Math.max(8, (this.joystick.clientWidth - this.knob.clientWidth) / 2);
     let dx = clientX - this.joyCenterX;
     let dy = clientY - this.joyCenterY;
     const len = Math.hypot(dx, dy);

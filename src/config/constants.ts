@@ -38,7 +38,8 @@ export const RENDER_SCALE = 3;
 /** Pick a render scale that keeps frame time stable on small screens. */
 export function resolveRenderScale(screenW: number, screenH: number): number {
   const minSide = Math.min(screenW, screenH);
-  if (minSide <= 480) return 2;
+  if (minSide <= 430) return 2;
+  if (minSide <= 500) return 2;
   if (minSide <= 768) return 2.5;
   if (minSide <= 1024) return 3;
   return 3;

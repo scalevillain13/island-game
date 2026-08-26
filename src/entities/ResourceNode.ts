@@ -198,6 +198,11 @@ export class ResourceNode extends Entity implements Interactable {
     return this.depleted || this.decorative ? null : PROMPT_LABEL;
   }
 
+  /** Respawn / harvest fade must tick even while the sprite is culled. */
+  public get needsOffscreenUpdate(): boolean {
+    return this.depleted || this.harvestFadeRemainingMs > 0 || this.hitShakeRemainingMs > 0;
+  }
+
   public interact(): void {
     if (this.depleted || this.decorative) return;
 

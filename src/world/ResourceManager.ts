@@ -31,7 +31,8 @@ const MAX_BUSHES = 160;
 const SCATTER_TREE_SPACING = 3;
 const MAX_SCATTER_TREES = 900;
 
-const MAX_WOODS_TREES = 4000;
+const MAX_WOODS_TREES_DESKTOP = 2400;
+const MAX_WOODS_TREES_MOBILE = 1400;
 
 const SALT_TREE_SCALE = 507;
 const SALT_ROCK_TEX = 504;
@@ -59,6 +60,9 @@ function rockScale(texture: Texture, seed: number): number {
  */
 export class ResourceManager {
   public readonly nodes: ResourceNode[] = [];
+  private readonly maxWoodsTrees: number;
+  private readonly maxScatterTrees: number;
+  private readonly lightDensity: boolean;
 
   constructor(
     islandMap: IslandMap,
@@ -67,7 +71,11 @@ export class ResourceManager {
     renderer: Renderer,
     nature: NaturePackTextures | undefined,
     collision: CollisionGrid,
+    density?: { mobile?: boolean },
   ) {
+    this.lightDensity = density?.mobile === true;
+    this.maxWoodsTrees = this.lightDensity ? MAX_WOODS_TREES_MOBILE : MAX_WOODS_TREES_DESKTOP;
+    this.maxScatterTrees = this.lightDensity ? 520 : MAX_SCATTER_TREES;
     const textures = buildTileTextureSet(AssetLoader.get("tileset"), undefined);
     if (!textures) {
       console.warn("[ResourceManager] Tileset missing, no rock/bush resource nodes placed.");
@@ -123,7 +131,7 @@ export class ResourceManager {
     if (nature && nature.leafyTrees.length > 0) {
       let scatterCount = 0;
       for (const t of forest) {
-        if (scatterCount >= MAX_SCATTER_TREES) break;
+        if (scatterCount >= this.maxScatterTrees) break;
         if (occupied[t.y * w + t.x]) continue;
         if (!free(t.x, t.y, SCATTER_TREE_SPACING)) continue;
         const world = islandMap.tileToWorld(t.x, t.y);
@@ -248,7 +256,7 @@ export class ResourceManager {
 
     let placed = 0;
     const plant = (x: number, y: number, depth: number, salt: number, dense: boolean): void => {
-      if (placed >= MAX_WOODS_TREES) return;
+      if (placed >= this.maxWoodsTrees) return;
       const world = islandMap.tileToWorld(x, y);
       const jitter = dense ? 2 : 18;
       const jitterY = dense ? 1.5 : 12;
@@ -275,7 +283,7 @@ export class ResourceManager {
       );
     };
 
-    for (let i = 0; i < 32 && placed < MAX_WOODS_TREES; i++) {
+    for (let i = 0; i < 32 && placed < this.maxWoodsTrees; i++) {
       if (woods.length === 0) break;
       const seed = woods[Math.floor(hashTile(i, 11, 955) * woods.length)]!;
       const openStyle = islandMap.woodsStyle(seed.x, seed.y) === "open";
@@ -296,12 +304,13 @@ export class ResourceManager {
     }
 
     for (const t of woods) {
-      if (placed >= MAX_WOODS_TREES) break;
+      if (placed >= this.maxWoodsTrees) break;
       const open = islandMap.woodsStyle(t.x, t.y) === "open";
       const dense = !open;
       const chance = open ? 0.18 + t.depth * 0.28 : 0.82 + t.depth * 0.18;
       if (hashTile(t.x, t.y, 980) > chance) continue;
       plant(t.x, t.y, t.depth, 981, dense);
+      if (this.lightDensity) continue;
       if (dense && t.depth > 0.45) {
         plant(t.x, t.y, t.depth, 982, true);
         if (t.depth > 0.62 && hashTile(t.x, t.y, 983) < 0.72) plant(t.x, t.y, t.depth, 984, true);
@@ -374,6 +383,9 @@ export class ResourceManager {
   }
 
   public update(deltaMS: number): void {
-    for (const node of this.nodes) node.update(deltaMS);
+    for (const node of this.nodes) {
+      if (!node.view.renderable && !node.needsOffscreenUpdate) continue;
+      node.update(deltaMS);
+    }
   }
 }

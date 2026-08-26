@@ -2,7 +2,7 @@ import { Container, Graphics, Sprite, Text, TextStyle, Texture } from "pixi.js";
 import { InputManager } from "../core/InputManager";
 import { INTERACT_KEY } from "../config/constants";
 import { clamp } from "../utils/helpers";
-import { interactHint } from "../utils/mobileDetect";
+import { interactHint, isCompactUi } from "../utils/mobileDetect";
 import { StoryArt } from "./StoryArt";
 
 export type LineVoice = "thought" | "radio" | "hero" | "title";
@@ -56,6 +56,8 @@ export class StoryOverlay {
   private waitingInspect = false;
   private resolvePlay: (() => void) | null = null;
   private onHudVisible: ((visible: boolean) => void) | null = null;
+  private screenW = 480;
+  private screenH = 270;
 
   constructor() {
     this.view.eventMode = "none";
@@ -116,19 +118,30 @@ export class StoryOverlay {
   }
 
   public resize(width: number, height: number): void {
+    this.screenW = Math.max(width, 8);
+    this.screenH = Math.max(height, 8);
+    const compact = isCompactUi(width, height);
     this.fade.clear();
-    this.fade.rect(0, 0, width, height).fill(0x000000);
+    this.fade.rect(0, 0, this.screenW + 4, this.screenH + 4).fill(0x000000);
     this.fade.alpha = this.fadeAlpha;
     this.title.x = width / 2;
-    this.title.y = height * 0.42;
+    this.title.y = height * (compact ? 0.38 : 0.42);
+    this.title.style.fontSize = compact ? 22 : 28;
+    this.title.style.letterSpacing = compact ? 2 : 4;
+    const wrap = Math.max(160, Math.min(compact ? 420 : 520, width - (compact ? 36 : 80)));
     this.line.x = width / 2;
-    this.line.y = height - 108;
-    this.line.style.wordWrapWidth = Math.min(520, width - 80);
+    this.line.y = height - (compact ? 64 : 108);
+    this.line.style.wordWrapWidth = wrap;
     this.skipHint.x = width / 2;
-    this.skipHint.y = height - 86;
-    this.inspectRoot.x = (width - 280) / 2;
-    this.inspectRoot.y = (height - 168) / 2;
-    this.skipHint.text = interactHint("дальше");
+    this.skipHint.y = height - (compact ? 44 : 86);
+    this.skipHint.style.fontSize = compact ? 10 : 11;
+    const inspectW = 280;
+    const inspectH = 168;
+    const inspectScale = compact ? Math.min(1, (width - 24) / inspectW, (height - 24) / inspectH) : 1;
+    this.inspectRoot.scale.set(inspectScale);
+    this.inspectRoot.x = (width - inspectW * inspectScale) / 2;
+    this.inspectRoot.y = (height - inspectH * inspectScale) / 2;
+    this.skipHint.text = compact ? "Нажми на экран" : interactHint("дальше");
   }
 
   public play(cues: Cue[]): Promise<void> {
@@ -268,37 +281,40 @@ export class StoryOverlay {
   }
 
   private lineStyle(voice: LineVoice): TextStyle {
+    const compact = isCompactUi(this.screenW, this.screenH);
+    const wrap = Math.max(160, Math.min(compact ? 420 : 520, this.screenW - (compact ? 36 : 80)));
+    const size = compact ? 14 : 16;
     if (voice === "radio") {
       return new TextStyle({
         fill: 0x8fd48a,
-        fontSize: 16,
+        fontSize: size,
         fontFamily: FONT,
         fontStyle: "italic",
         stroke: { color: 0x000000, width: 3 },
         wordWrap: true,
-        wordWrapWidth: 480,
+        wordWrapWidth: wrap,
         align: "center",
       });
     }
     if (voice === "hero") {
       return new TextStyle({
         fill: 0xf4eee0,
-        fontSize: 16,
+        fontSize: size,
         fontFamily: FONT,
         stroke: { color: 0x000000, width: 3 },
         wordWrap: true,
-        wordWrapWidth: 480,
+        wordWrapWidth: wrap,
         align: "center",
       });
     }
     return new TextStyle({
       fill: 0xd8d2c4,
-      fontSize: 15,
+      fontSize: compact ? 13 : 15,
       fontFamily: FONT,
       fontStyle: "italic",
       stroke: { color: 0x000000, width: 3 },
       wordWrap: true,
-      wordWrapWidth: 480,
+      wordWrapWidth: wrap,
       align: "center",
     });
   }

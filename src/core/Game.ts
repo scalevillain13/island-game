@@ -16,7 +16,7 @@ import { Camp } from "../entities/Camp";
 import { HUD } from "../ui/HUD";
 import { TouchControls } from "../ui/TouchControls";
 import { MobileShell } from "../ui/MobileShell";
-import { isMobilePortrait } from "../utils/mobileDetect";
+import { isMobilePortrait, isTouchMobile } from "../utils/mobileDetect";
 import { InteractionManager } from "../systems/InteractionManager";
 import { ResourceInventory } from "../state/ResourceInventory";
 import { buildIslandPack } from "../world/IslandPack";
@@ -30,13 +30,12 @@ import { loadPhase1Save } from "../story/phase1Flags";
 
 const EVENING_FADE_STRENGTH = 0.05;
 
-/** Fallback behind the tiled ocean (should rarely be visible). */
-const OCEAN_BACKGROUND = 0x3a88b0;
-
 /** Extra world pixels around the camera when streaming ground chunks. */
 const CHUNK_VIEW_MARGIN = 64;
 /** Extra pixels when hiding off-screen trees/props. */
 const CULL_PAD = 96;
+const CULL_INTERVAL_MS = 80;
+const SORT_INTERVAL_MS = 50;
 
 /**
  * Owns the PIXI.Application, the world/camera/entities, and the main loop.
@@ -87,24 +86,29 @@ export class Game {
   private touchControls: TouchControls | null = null;
   private mobileShell: MobileShell | null = null;
   private renderScale = 3;
+  private cullAccumMs = 0;
+  private sortAccumMs = 0;
+  private bootDismissed = false;
 
   public async init(mountEl: HTMLElement): Promise<void> {
     this.app = new Application();
     await this.app.init({
       resizeTo: mountEl,
-      background: OCEAN_BACKGROUND,
+      background: 0x000000,
       antialias: false,
       roundPixels: false,
       // Avoid 2× Retina fill-rate — main cause of 30↔60 FPS swings on laptops.
       resolution: 1,
       autoDensity: false,
     });
+    this.app.ticker.stop();
+    this.app.canvas.style.background = "#000";
+    this.app.canvas.style.visibility = "hidden";
     mountEl.appendChild(this.app.canvas);
 
-    // Black overlay on stage before world build — island must not flash during load.
-    this.storyOverlay.setFade(1, 1);
-    this.storyOverlay.resize(this.app.screen.width, this.app.screen.height);
+    this.coverStoryFade();
     this.app.stage.addChild(this.storyOverlay.view);
+    this.app.renderer.on("resize", this.coverStoryFade);
 
     this.renderScale = resolveRenderScale(window.innerWidth, window.innerHeight);
 
@@ -170,12 +174,14 @@ export class Game {
       this.app.renderer,
       naturePack,
       this.collisionGrid,
+      { mobile: isTouchMobile() },
     );
     for (const node of this.resourceManager.nodes) {
       this.staticEntityLayer.addChild(node.view);
       if (!node.decorative) this.interaction.register(node);
     }
     this.staticEntityLayer.sortChildren();
+    this.staticEntityLayer.sortableChildren = false;
 
     const spawnWorld = this.pickSpawnWorld(campTile);
 
@@ -247,9 +253,15 @@ export class Game {
     // Story overlay must sit above world tint and evening wash.
     this.app.stage.addChild(this.storyOverlay.view);
 
+    this.app.renderer.off("resize", this.coverStoryFade);
     this.app.renderer.on("resize", this.handleResize);
     this.app.ticker.add(this.tick);
+    this.coverStoryFade();
     this.phase1.start();
+    if (!this.storyOverlay.busy) this.storyOverlay.setFade(0, 1);
+    this.app.canvas.style.visibility = "visible";
+    this.app.ticker.start();
+    this.dismissBootWhenCovered();
 
     // TODO(enemies/NPCs): add an entities array here and update/iterate it
     // alongside `player` instead of special-casing a single entity.
@@ -261,6 +273,25 @@ export class Game {
 
   private get viewportHeight(): number {
     return this.app.screen.height / this.renderScale;
+  }
+
+  private readonly coverStoryFade = (): void => {
+    const w = Math.max(this.app.screen.width, window.innerWidth, 8);
+    const h = Math.max(this.app.screen.height, window.innerHeight, 8);
+    this.storyOverlay.setFade(1, 1);
+    this.storyOverlay.resize(w, h);
+  };
+
+  private dismissBootWhenCovered(): void {
+    if (this.bootDismissed) return;
+    const hide = (): void => {
+      if (this.bootDismissed) return;
+      this.bootDismissed = true;
+      document.getElementById("boot-screen")?.classList.add("boot-screen--hidden");
+    };
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(hide);
+    });
   }
 
   /** Finds the nearest walkable tile to (centerTileX, centerTileY), spiraling outward. Shared by camp + player spawn placement. */
@@ -299,7 +330,7 @@ export class Game {
     this.storyOverlay.resize(this.app.screen.width, this.app.screen.height);
     this.drawSunsetOverlay();
     this.drawEveningOverlay();
-    this.syncWorldView();
+    this.syncWorldView(true);
   };
 
   private readonly tick = (): void => {
@@ -310,7 +341,9 @@ export class Game {
     this.phase1.update(deltaMS);
     this.player.update(deltaMS);
     this.camera.update({ x: this.player.x, y: this.player.y - TILE_SIZE / 2 }, deltaMS);
-    this.syncWorldView();
+    this.cullAccumMs += deltaMS;
+    this.syncWorldView(this.cullAccumMs >= CULL_INTERVAL_MS);
+    if (this.cullAccumMs >= CULL_INTERVAL_MS) this.cullAccumMs = 0;
 
     this.islandMap.update(deltaMS);
     this.resourceManager.update(deltaMS);
@@ -335,7 +368,11 @@ export class Game {
       },
     );
 
-    this.dynamicEntityLayer.sortChildren();
+    this.sortAccumMs += deltaMS;
+    if (this.sortAccumMs >= SORT_INTERVAL_MS) {
+      this.sortAccumMs = 0;
+      this.dynamicEntityLayer.sortChildren();
+    }
 
     const allowInteract = !this.phase1.blocksWorldInteract && !this.campPanelOpen;
     const promptLabel = this.interaction.update(this.input, this.player.x, this.player.y, allowInteract);
@@ -432,9 +469,10 @@ export class Game {
     this.sunsetOverlay.blendMode = "multiply";
   }
 
-  private syncWorldView(): void {
+  private syncWorldView(cullNow = true): void {
     const view = this.camera.getWorldView(CHUNK_VIEW_MARGIN);
     this.islandMap.syncView(view);
+    if (!cullNow) return;
     this.cullEntities(view);
   }
 

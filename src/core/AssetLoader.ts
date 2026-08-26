@@ -25,7 +25,6 @@ const MANIFEST = {
   naturePlants: "assets/island/nature/Nature_MP_Smaller_Plants.png",
   natureStumps: "assets/island/nature/Nature_MP_Stumps.png",
   grassland: "assets/island/terrain/top-down-grassland.png",
-  punyworld: "assets/island/terrain/punyworld-overworld-tileset.png",
 
   storyRadio: "assets/story/walkie_talkie_32x32.png",
   storyBoombox: "assets/story/boom_box_32x32.png",
